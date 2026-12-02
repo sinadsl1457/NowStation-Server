@@ -279,6 +279,7 @@ class RideSessionTest {
         h.trains(100, SUIN_BUNDANG, Triple("9038", "가천대", ENTERING), updn = "1")
         assertEquals("가천대", h.view(100).thisStation)
         assertEquals(false, h.view(100).prepareToAlight, "가천대로 가는 중(태평까지 두 정거장)에는 아직 아니다")
+        h.stopped(140) // 폰도 가천대에 선 걸 느낌(이 역에서 선 걸 못 본 움직임은 출발로 보지 않는다)
         h.trains(150, SUIN_BUNDANG, Triple("9038", "가천대", ARRIVED), updn = "1")
         assertEquals(false, h.view(150).prepareToAlight, "가천대에 서 있을 때도 아직 아니다")
 
@@ -316,6 +317,28 @@ class RideSessionTest {
         h.moving(145)
         assertEquals("야탑", h.view(150).thisStation, "데이터는 아직 모란 진입이지만 폰이 모란을 떠났다")
         assertEquals(true, h.view(150).prepareToAlight)
+    }
+
+    @Test
+    fun `폰이 이 역에서 멈춘 걸 못 봤으면 데이터 도착 뒤 폰 움직임 한 번으로 떠났다고 보지 않는다`() {
+        // 2026-12-02 실기기(태평 → 미금, 6567, 영상을 손에 들고 봄): 폰은 태평 정차(06:41:55) 뒤 9분 동안 출발·정차를 하나도 못 잡다가
+        // 이매 도착(06:50:38) 17초 뒤 움직임 한 번(06:50:55, 폰을 만짐) → 이매에 서 있는데 "이번 역 서현" 배너가 떴다(개발자 제보)
+        val h = Harness("태평", "미금")
+        h.stopped(0)
+        h.trains(0, SUIN_BUNDANG, Triple("6567", "태평", ENTERING), updn = "1")
+        h.session.choose(TrainKey(SUIN_BUNDANG, "6567"), maps[SUIN_BUNDANG].stationId("태평")!!, at(0))
+        h.trains(31, SUIN_BUNDANG, Triple("6567", "태평", ARRIVED), updn = "1")
+        h.trains(93, SUIN_BUNDANG, Triple("6567", "모란", ENTERING), updn = "1")
+        h.trains(139, SUIN_BUNDANG, Triple("6567", "모란", ARRIVED), updn = "1")
+        h.trains(293, SUIN_BUNDANG, Triple("6567", "야탑", ENTERING), updn = "1")
+        h.trains(355, SUIN_BUNDANG, Triple("6567", "야탑", ARRIVED), updn = "1")
+        h.trains(477, SUIN_BUNDANG, Triple("6567", "이매", ENTERING), updn = "1")
+        h.trains(523, SUIN_BUNDANG, Triple("6567", "이매", ARRIVED), updn = "1")
+        h.moving(540)
+        assertEquals("이매", h.view(544).thisStation, "폰이 이매에서 섰던 기록이 없다: 움직임 한 번은 폰을 만진 것일 수 있다")
+
+        h.trains(615, SUIN_BUNDANG, Triple("6567", "서현", ENTERING), updn = "1")
+        assertEquals("서현", h.view(615).thisStation, "데이터가 서현으로 가는 걸 보이면 넘어간다")
     }
 
     @Test

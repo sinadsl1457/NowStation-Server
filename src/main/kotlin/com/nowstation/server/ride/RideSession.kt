@@ -202,12 +202,12 @@ class RideSession(
         val here = map.station(state.stationId)
         val next = map.next(state.stationId, heading, state.terminalStationId)
         // 출발은 공공 데이터보다 폰이 먼저 안다(수인분당선은 출발 상태를 아예 주지 않음):
-        // - 데이터가 이 역 도착을 보인 뒤 폰이 움직이기 시작했거나
-        // - 폰이 이 역에서 섰다가 다시 움직였으면(데이터가 도착을 늦게 보여 줘 폰 정차·출발이 먼저 와도) 떠난 것으로 본다
+        // 폰이 이 역에서 섰다가 다시 움직였으면(데이터가 도착을 늦게 보여 줘 폰 정차·출발이 먼저 와도) 떠난 것으로 본다.
+        // 이 역에서 선 걸 못 본 움직임 한 번은 믿지 않는다: 영상을 손에 들고 보면 폰이 몇 정거장 동안 정차·출발을 못 잡다가
+        // 폰을 만진 순간을 출발로 보내, 이매에 서 있는데 "이번 역 서현"이 떴다(2026-12-02 실기기). 그때는 데이터가 다음 역을 보일 때 넘어간다
         val seenHere = state.arrivedAt ?: state.since
         val departed = state.status == TrainStatus.DEPARTED ||
-            (state.status == TrainStatus.ARRIVED && motion.movingStartsBetween(state.since, now).isNotEmpty()) ||
-            (state.status != TrainStatus.DEPARTED && motion.stoppedThenMovedSince(seenHere - rules.stopBeforeSeen))
+            motion.stoppedThenMovedSince(seenHere - rules.stopBeforeSeen)
 
         val (thisStation, nextStation) = if (departed) {
             next to next?.let { map.next(it.id, heading, state.terminalStationId) }
