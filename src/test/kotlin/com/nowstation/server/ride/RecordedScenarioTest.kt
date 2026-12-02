@@ -53,7 +53,7 @@ class RecordedScenarioTest {
     @Test
     fun `태평 - 6064는 놓치고(폰 그대로) 6518에 탄다`() {
         // 6064: 태평 09:43:12 도착 관측 → 가천대 09:44:12 진입 관측 / 6518: 태평 09:52:37 도착 → 가천대 09:53:58 진입
-        val session = RideSession("r", "태평", null, kst("09:40:00"), maps)
+        val session = RideSession("r", "태평", null, kst("09:40:00"), maps, RideRules(useMotion = true)) // 폰 움직임으로 탈 열차를 맞히던 때의 판단(지금은 꺼 둠)
         val motions = listOf(stop("09:40:00"), move("09:53:05"), stop("09:53:45"))
 
         val tracker = play(session, motions, until = kst("09:54:20"))
@@ -66,7 +66,7 @@ class RecordedScenarioTest {
     fun `한티에서 6062 타고 선릉에서 내려 2호선 3154로 갈아타면 강남 직전에 하차 알림`() {
         // 6062: 한티 09:46:14 진입·09:46:55 도착 → 선릉 09:47:55 진입·09:48:36 도착 → 선정릉 09:50:16 도착
         // 3154: 선릉 09:50:36 도착 → 09:52:17 출발 → 역삼 09:53:18 도착 → 09:54:38 출발 → 강남 09:54:58 도착
-        val session = RideSession("r", "한티", "강남", kst("09:45:00"), maps)
+        val session = RideSession("r", "한티", "강남", kst("09:45:00"), maps, RideRules(useMotion = true))
         val motions = listOf(
             stop("09:45:00"),
             move("09:47:15"), stop("09:47:45"), // 한티 → 선릉

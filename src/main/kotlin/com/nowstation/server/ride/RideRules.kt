@@ -10,6 +10,11 @@ import java.time.Duration
  * 폰이 움직이기 시작했으면 같은 출발로 본다.
  */
 data class RideRules(
+    /**
+     * 폰 움직임(가속도)을 판단(탈 열차, 역을 떠남, 역 사이 정차)에 쓸지. 꺼 둔다(개발자 결정, 2026-12-02): 붐비는 열차에서 앉아 영상을 보니
+     * 출발 16번 중 맞게 잡은 게 없고, 틀린 출발 2번이 "이매에 서 있는데 이번 역 서현"을 냈다. 판단 코드와 테스트는 다시 시도할 때를 위해 남긴다.
+     */
+    val useMotion: Boolean = false,
     val departureLookBack: Duration = Duration.ofSeconds(120),
     val departureLookAhead: Duration = Duration.ofSeconds(15),
     /** 폰 움직임이 서버에 늦게 도착할 수 있어, 판단을 이만큼 미룬다. */

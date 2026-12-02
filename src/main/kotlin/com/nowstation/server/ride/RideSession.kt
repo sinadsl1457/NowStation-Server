@@ -165,6 +165,10 @@ class RideSession(
      * 여럿이면 폰이 움직이기 전에 가장 늦게 들어온 열차(먼저 온 열차는 이미 떠났거나 놓친 것).
      */
     private fun resolveBoarding(now: Instant) {
+        if (!rules.useMotion) {
+            candidates.clear()
+            return
+        }
         val waiting = phase as RidePhase.Waiting
         val matched = candidates.filter { d ->
             val (from, to) = departureWindow(d)
@@ -207,7 +211,7 @@ class RideSession(
         // 폰을 만진 순간을 출발로 보내, 이매에 서 있는데 "이번 역 서현"이 떴다(2026-12-02 실기기). 그때는 데이터가 다음 역을 보일 때 넘어간다
         val seenHere = state.arrivedAt ?: state.since
         val departed = state.status == TrainStatus.DEPARTED ||
-            motion.stoppedThenMovedSince(seenHere - rules.stopBeforeSeen)
+            (rules.useMotion && motion.stoppedThenMovedSince(seenHere - rules.stopBeforeSeen))
 
         val (thisStation, nextStation) = if (departed) {
             next to next?.let { map.next(it.id, heading, state.terminalStationId) }
@@ -216,19 +220,23 @@ class RideSession(
         }
         val status = when {
             Duration.between(state.lastSeen, now) > rules.staleAfter -> RideStatus.STALE
-            departed && motion.lastAfter(state.since)?.kind == MotionKind.STOPPED -> RideStatus.HOLDING_BETWEEN
+            rules.useMotion && departed && motion.lastAfter(state.since)?.kind == MotionKind.STOPPED -> RideStatus.HOLDING_BETWEEN
             departed || state.status == TrainStatus.ENTERING -> RideStatus.MOVING
             else -> RideStatus.AT_STATION
         }
+        val target = route?.legOn(line)?.to ?: route?.legs?.lastOrNull()?.to ?: destinationStationName
         return RideView(
             status = status,
             line = line,
             thisStation = thisStation?.name,
             nextStation = nextStation?.name,
-            // 내릴(갈아탈) 역 바로 앞 역을 떠나 그 역으로 가는 중부터. 한 정거장 더 앞(앞 역으로 가는 중·앞 역에 서 있음)부터 켜니
-            // 두 정거장 전부터 "곧 왕십리"가 떠 헷갈렸다(2026-11-27 실기기, 개발자 피드백). 출발 상태가 없는 노선도 폰 출발로 떠난 걸 안다
-            prepareToAlight = (route?.legOn(line)?.to ?: route?.legs?.lastOrNull()?.to ?: destinationStationName)
-                ?.let { thisStation?.name == it } ?: false,
+            // 내릴(갈아탈) 역으로 가는 중이면 켠다. 두 정거장 앞(앞 역으로 가는 중)부터 켜니 헷갈렸다(2026-11-27 실기기).
+            // 센서를 끈 뒤로는 앞 역에 열차가 서면부터: 출발 상태가 없는 수인분당선은 "앞 역을 떠남"을 폰 움직임으로만 알 수 있었다.
+            // 그 앞 역이 타는 역이면 사람은 아직 승강장에 있으니 켜지 않는다(한 정거장 경로)
+            prepareToAlight = target != null && (
+                thisStation?.name == target ||
+                    (!rules.useMotion && !departed && state.status == TrainStatus.ARRIVED && next?.name == target && state.stationId != riding.boardedStationId)
+                ),
         )
     }
 
