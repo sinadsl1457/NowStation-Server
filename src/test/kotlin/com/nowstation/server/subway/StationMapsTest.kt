@@ -19,6 +19,14 @@ class StationMapsTest {
     }
 
     @Test
+    fun `모든 역에 좌표가 있다(서울시 역사 정보, 괄호 뗀 이름)`() {
+        val all = maps.search("", limit = 1000)
+        assertEquals(163, all.size)
+        assertEquals(emptyList(), all.filter { it.lat == null || it.lon == null }.map { it.name })
+        assertEquals(37.561238, all.first { it.name == "왕십리" }.lat, "왕십리(성동구청) 2호선 좌표")
+    }
+
+    @Test
     fun `노선마다 역 수가 공식 노선도와 같다`() {
         assertEquals(51, maps[SubwayLine.LINE_2].paths.flatMap { it.stations }.distinctBy { it.id }.size)
         assertEquals(44, maps[SubwayLine.LINE_3].paths.single().stations.size)

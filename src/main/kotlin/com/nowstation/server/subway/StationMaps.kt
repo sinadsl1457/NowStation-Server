@@ -6,9 +6,10 @@ import tools.jackson.module.kotlin.readValue
 /**
  * 노선별 역 순서(resources/stations/{LINE}.json). scripts/build_stations.py가 녹화 데이터로 검증하며 만든다.
  */
-data class StationSummary(val name: String, val lines: List<SubwayLine>)
+data class StationSummary(val name: String, val lines: List<SubwayLine>, val lat: Double? = null, val lon: Double? = null)
 
-class StationMaps(private val maps: Map<SubwayLine, StationMap>) {
+/** [coords]: 역 이름 → 위도·경도(resources/stations/coords.json, scripts/build_station_coords.py). 앱이 폰 안에서 가까운 역을 고를 때 쓴다. */
+class StationMaps(private val maps: Map<SubwayLine, StationMap>, private val coords: Map<String, List<Double>> = emptyMap()) {
 
     operator fun get(line: SubwayLine): StationMap = maps.getValue(line)
 
@@ -21,7 +22,7 @@ class StationMaps(private val maps: Map<SubwayLine, StationMap>) {
         val q = query.trim()
         return maps.values.flatMap { m -> m.paths.flatMap { it.stations }.map { it.name to m.line } }
             .groupBy({ it.first }, { it.second })
-            .map { (name, lines) -> StationSummary(name, lines.distinct()) }
+            .map { (name, lines) -> StationSummary(name, lines.distinct(), coords[name]?.get(0), coords[name]?.get(1)) }
             .filter { q.isEmpty() || it.name.contains(q) }
             .sortedWith(compareBy({ !it.name.startsWith(q) }, { it.name }))
             .take(limit)
@@ -44,6 +45,7 @@ class StationMaps(private val maps: Map<SubwayLine, StationMap>) {
                     file.headings,
                 )
             },
+            StationMaps::class.java.getResource("/stations/coords.json")?.readText()?.let { json.readValue<Map<String, List<Double>>>(it) }.orEmpty(),
         )
     }
 }

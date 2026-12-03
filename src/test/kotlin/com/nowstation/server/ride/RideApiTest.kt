@@ -120,6 +120,19 @@ class RideApiTest {
     }
 
     @Test
+    fun `역마다 좌표를 주고, 앱이 가까운 역을 고르도록 전체 목록을 한 번에 받을 수 있다`() {
+        mvc.get("/api/stations?query=태평").andExpect {
+            status { isOk() }
+            jsonPath("$[0].lat") { value(37.440019) }
+            jsonPath("$[0].lon") { value(127.127709) }
+        }
+        mvc.get("/api/stations?limit=500").andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(163) }
+        }
+    }
+
+    @Test
     fun `노선 목록은 지원하는 노선의 표시 이름`() {
         mvc.get("/api/lines").andExpect {
             status { isOk() }

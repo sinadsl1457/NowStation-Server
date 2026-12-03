@@ -5,6 +5,8 @@ import com.nowstation.server.subway.SubwayLine
 import java.time.Clock
 import java.time.Duration
 import jakarta.validation.Valid
+import jakarta.validation.constraints.Max
+import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotEmpty
 import jakarta.validation.constraints.Size
@@ -24,7 +26,7 @@ import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import java.time.Instant
 
-data class StationResponse(val name: String, val lines: List<String>)
+data class StationResponse(val name: String, val lines: List<String>, val lat: Double?, val lon: Double?)
 data class StartRideRequest(@field:NotBlank val originStation: String, val destinationStation: String? = null)
 /** 앱은 끊긴 동안 쌓인 움직임을 최대 50개까지 한꺼번에 보낸다. 그보다 크면 잘못된 요청으로 본다. */
 data class MotionRequest(@field:NotEmpty @field:Size(max = 100) val events: List<MotionItem>, val sentAt: Instant)
@@ -99,10 +101,16 @@ class RideController(private val rides: RideService, private val stations: Stati
     private val log = LoggerFactory.getLogger(javaClass)
 
 
-    /** 노선은 표시 이름(2호선, 수인분당선)으로 준다. 탑승 조회 응답과 같은 형식. */
+    /**
+     * 노선은 표시 이름(2호선, 수인분당선)으로 준다. 탑승 조회 응답과 같은 형식.
+     * 좌표도 준다: 앱은 전체 목록(limit 크게)을 받아 폰 안에서 내 위치와 가장 가까운 역을 고른다(위치는 서버로 보내지 않음).
+     */
     @GetMapping("/stations")
-    fun stations(@RequestParam(defaultValue = "") query: String): List<StationResponse> =
-        stations.search(query).map { StationResponse(it.name, it.lines.map { line -> line.apiName }) }
+    fun stations(
+        @RequestParam(defaultValue = "") query: String,
+        @RequestParam(defaultValue = "20") @Min(1) @Max(500) limit: Int,
+    ): List<StationResponse> =
+        stations.search(query, limit).map { StationResponse(it.name, it.lines.map { line -> line.apiName }, it.lat, it.lon) }
 
     /** 지원하는 노선의 표시 이름. 역 검색 응답의 lines와 같은 이름. */
     @GetMapping("/lines")
