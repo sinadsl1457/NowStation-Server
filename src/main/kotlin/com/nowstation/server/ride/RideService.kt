@@ -222,7 +222,8 @@ class RideService(
         when (result) {
             is PositionsResult.Ok -> {
                 val events = synchronized(tracker) { tracker.update(line, result.trains, fetchedAt) }
-                sessions.values.forEach { s -> synchronized(s) { s.onTrainEvents(events, fetchedAt) } }
+                val terminalOf = { key: TrainKey -> synchronized(tracker) { tracker.state(key)?.terminalStationId } }
+                sessions.values.forEach { s -> synchronized(s) { s.onTrainEvents(events, fetchedAt, terminalOf) } }
             }
             // 키 오류·한도 초과 등 서울시 쪽 문제. 탑승은 그대로 두고(새 소식 없음 → 2분 뒤 STALE) 원인을 남긴다
             is PositionsResult.Failure -> log.warn("서울시 API 오류({}): {} {}", line.apiName, result.code, result.message)

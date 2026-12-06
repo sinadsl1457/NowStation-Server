@@ -30,12 +30,13 @@ class RideSessionTest {
         val session = RideSession("r1", origin, destination, at(0), maps, rules)
 
         /** 한 노선에서 받은 위치. updn: 수인분당 "0"=왕십리 방면, 2호선 "0"=내선. */
-        fun trains(s: Long, line: SubwayLine, vararg trains: Triple<String, String, TrainStatus>, updn: String = "0") {
+        fun trains(s: Long, line: SubwayLine, vararg trains: Triple<String, String, TrainStatus>, updn: String = "0", terminal: String = "") {
+            val terminalId = if (terminal.isEmpty()) "" else maps[line].stationId(terminal)!!
             val positions = trains.map { (no, stationName, status) ->
                 val id = maps[line].paths.flatMap { it.stations }.first { it.name == stationName }.id
-                TrainPosition(line, no, id, stationName, status, updn, "", "", null, express = false, lastTrain = false)
+                TrainPosition(line, no, id, stationName, status, updn, terminalId, terminal, null, express = false, lastTrain = false)
             }
-            session.onTrainEvents(tracker.update(line, positions, at(s)), at(s))
+            session.onTrainEvents(tracker.update(line, positions, at(s)), at(s)) { tracker.state(it)?.terminalStationId }
         }
 
         fun moving(s: Long) = session.onMotion(MotionEvent(MotionKind.MOVING, at(s)), at(s))
@@ -391,5 +392,37 @@ class RideSessionTest {
         val d = h.session.detail(h.tracker, at(0))
         assertEquals(6, d.remainingStops, "수서 → 선릉")
         assertEquals(8, d.totalRemainingStops, "수서 → 선릉 6 + 선릉 → 강남 2")
+    }
+
+    @Test
+    fun `신도림행은 대림에서 내려 다음 열차로 갈아타게 한다(기사 안내와 같음)`() {
+        val h = Harness("선릉", "합정")
+        h.trains(0, LINE_2, Triple("SDR", "선릉", ARRIVED), terminal = "신도림")
+        h.session.choose(TrainKey(LINE_2, "SDR"), maps[LINE_2].stationId("선릉")!!, at(0))
+
+        h.trains(1500, LINE_2, Triple("SDR", "구로디지털단지", ARRIVED), terminal = "신도림")
+        val d = h.session.detail(h.tracker, at(1500))
+        assertEquals("대림", d.target, "이 열차로는 대림까지")
+        assertEquals(1, d.remainingStops)
+        assertEquals(6, d.totalRemainingStops, "구로디지털단지 → 합정")
+        assertEquals(true, h.view(1500).prepareToAlight, "대림 바로 앞 역에 섰다")
+
+        h.trains(1600, LINE_2, Triple("SDR", "대림", ARRIVED), terminal = "신도림")
+        assertEquals("대림", assertIs<RidePhase.Waiting>(h.session.phase).stationName)
+        assertEquals(RideNotice.TRANSFER, h.session.detail(h.tracker, at(1600)).notice)
+        val next = h.session.wantsSuggestion()
+        assertEquals(LINE_2, next?.line)
+        assertEquals("대림" to "합정", next?.from to next?.to, "대림에서 합정 방면 다음 열차를 골라 두도록")
+        assertEquals(next, h.session.currentLeg())
+    }
+
+    @Test
+    fun `합정까지 가는 열차는 대림에서 내리게 하지 않는다`() {
+        val h = Harness("선릉", "합정")
+        h.trains(0, LINE_2, Triple("EUL", "선릉", ARRIVED), terminal = "을지로입구")
+        h.session.choose(TrainKey(LINE_2, "EUL"), maps[LINE_2].stationId("선릉")!!, at(0))
+        h.trains(1600, LINE_2, Triple("EUL", "대림", ARRIVED), terminal = "을지로입구")
+        assertEquals("EUL", h.riding().trainNo)
+        assertEquals("합정", h.session.detail(h.tracker, at(1600)).target)
     }
 }

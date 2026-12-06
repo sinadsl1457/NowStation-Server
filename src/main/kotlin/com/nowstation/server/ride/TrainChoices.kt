@@ -35,7 +35,7 @@ data class TrainStrip(val leg: Leg, val stations: List<String>, val boardIndex: 
  * - 역: 타는 역 [before]정거장 전부터 구간 끝(환승역·내릴 역)까지. 방향은 경로에서 정해져 반대 방향 열차는 없다.
  * - 열차: 그 방향으로 가는 열차 중 노선도 안에 있는 것.
  * - 골라 둘 열차([suggest]): 타는 역에 서 있거나 가장 가까이 들어오는 열차.
- * - 뺀다: 오래 소식 없는 열차, 급행(타는 역에 서는지 데이터로 알 수 없다: 태평은 급행이 서지 않는데 목록에 섞여 왔다,
+ * - 뺀다(구간 끝 전에 끝나도 [ShortTurns]에 내려 갈아탈 역이 있으면 남긴다): 오래 소식 없는 열차, 급행(타는 역에 서는지 데이터로 알 수 없다: 태평은 급행이 서지 않는데 목록에 섞여 왔다,
  *   서는 역은 [expressStops]에 넣는다), 이번 구간 끝(환승역·내릴 역)까지 가지 않는 열차(종착역이 그 전).
  */
 object TrainChoices {
@@ -70,7 +70,9 @@ object TrainChoices {
             val terminal = map.station(s.terminalStationId)
             // 종착역이 구간 끝보다 앞이면 그 열차로는 못 간다
             if (terminal != null && map.stopsTo(here.id, leg.heading, leg.to, s.terminalStationId)
-                    ?.let { toEnd -> (map.stopsTo(here.id, leg.heading, terminal.name, s.terminalStationId) ?: Int.MAX_VALUE) < toEnd } == true
+                    ?.let { toEnd -> (map.stopsTo(here.id, leg.heading, terminal.name, s.terminalStationId) ?: Int.MAX_VALUE) < toEnd } == true &&
+                // 다만 내려 갈아탈 역이 정해진 열차(신도림행 → 대림)는 남긴다
+                ShortTurns.alightStation(maps, leg, here.id, s.terminalStationId) == null
             ) return@mapNotNull null
             val stops = index - behind.size
             TrainChoice(

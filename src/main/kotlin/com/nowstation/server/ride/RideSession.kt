@@ -79,13 +79,28 @@ class RideSession(
     private var notice: Pair<RideNotice, Instant>? = null
 
     /** 기다리는 중이고 이 역에서 시작하는 구간이 있으면, 서비스가 다음에 들어올 열차를 골라 둔다. */
-    fun wantsSuggestion(): Leg? = (phase as? RidePhase.Waiting)?.let { w -> route?.legs?.firstOrNull { it.from == w.stationName } }
+    fun wantsSuggestion(): Leg? = (phase as? RidePhase.Waiting)?.let { w -> legFrom(w.stationName) }
 
     /** 지금 보여 줄 구간: 기다리는 역에서 시작하는 구간, 타고 있으면 그 노선 구간. */
     fun currentLeg(): Leg? = when (val p = phase) {
-        is RidePhase.Waiting -> route?.legs?.firstOrNull { it.from == p.stationName } ?: route?.legs?.lastOrNull { it.to == p.stationName }
+        is RidePhase.Waiting -> legFrom(p.stationName) ?: route?.legs?.lastOrNull { it.to == p.stationName }
         is RidePhase.Riding -> route?.legOn(p.train.line)
         is RidePhase.Arrived -> route?.legs?.lastOrNull()
+    }
+
+    /** [station]에서 시작하는 구간. 구간 중간(신도림행에서 내린 대림)이면 그 역부터 구간 끝까지. */
+    private fun legFrom(station: String): Leg? =
+        route?.legs?.firstOrNull { it.from == station }
+            ?: route?.legs?.firstOrNull { station in it.stations && it.to != station }?.let { l ->
+                val rest = l.stations.dropWhile { it != station }
+                l.copy(from = station, stops = rest.size - 1, stations = rest)
+            }
+
+    /** 타고 있는 열차가 구간 끝 전에 끝나면 내려 갈아탈 역([ShortTurns]). */
+    private fun alightFor(riding: RidePhase.Riding, stationId: String, terminalId: String?): String? {
+        val leg = route?.legOn(riding.train.line) ?: return null
+        val at = ShortTurns.alightStation(stationMaps, leg, stationId, terminalId ?: return null) ?: return null
+        return at.takeIf { stationMaps[leg.line].stationId(it) != riding.boardedStationId }
     }
 
     fun onMotion(event: MotionEvent, now: Instant) {
@@ -93,7 +108,8 @@ class RideSession(
         tick(now)
     }
 
-    fun onTrainEvents(events: List<TrainEvent>, now: Instant) {
+    /** [terminalOf]: 열차의 종착역 ID(중간에 끝나는 열차에서 내려 갈아타게 하는 데 씀). */
+    fun onTrainEvents(events: List<TrainEvent>, now: Instant, terminalOf: (TrainKey) -> String? = { null }) {
         for (e in events.filterIsInstance<TrainEvent.Departed>()) {
             when (val p = phase) {
                 is RidePhase.Waiting -> if (nameOf(e.key.line, e.stationId) == p.stationName && headsToDestination(e)) candidates += e
@@ -105,7 +121,14 @@ class RideSession(
         if (p is RidePhase.Riding) {
             val leg = route?.legOn(p.train.line)
             val reached = events.firstOrNull { it.key == p.train && nameOf(it.key.line, it.stationId) == leg?.to }
-            if (leg != null && reached != null && leg.to != destinationStationName) {
+            val shortTurn = events.firstOrNull { e ->
+                e.key == p.train && alightFor(p, e.stationId, terminalOf(p.train)).let { it != null && it == nameOf(e.key.line, e.stationId) }
+            }
+            if (shortTurn != null) {
+                phase = RidePhase.Waiting(nameOf(shortTurn.key.line, shortTurn.stationId)!!, shortTurn.observedAt)
+                notice = RideNotice.TRANSFER to now
+                candidates.clear()
+            } else if (leg != null && reached != null && leg.to != destinationStationName) {
                 phase = RidePhase.Waiting(leg.to, reached.observedAt)
                 notice = RideNotice.TRANSFER to now
                 candidates.clear()
@@ -134,21 +157,23 @@ class RideSession(
         val p = phase
         val train = (p as? RidePhase.Riding)?.train
         val leg = currentLeg()
-        val target = leg?.to ?: destinationStationName
-        val remaining = if (p is RidePhase.Riding && target != null) {
-            tracker.state(p.train)?.let { s ->
-                val map = stationMaps[p.train.line]
-                val heading = map.heading(s.direction) ?: return@let null
-                val view = ridingView(p, tracker, now)
-                val here = view.thisStation?.let { map.stationId(it) } ?: s.stationId
-                map.stopsTo(here, heading, target, s.terminalStationId)
-            }
-        } else null
+        val legEnd = leg?.to ?: destinationStationName
+        val state = (p as? RidePhase.Riding)?.let { tracker.state(it.train) }
+        val target = state?.let { alightFor(p as RidePhase.Riding, it.stationId, it.terminalStationId) } ?: legEnd
+        // 이번 역(출발했으면 다가오는 역)에서 [to]까지 몇 정거장
+        fun stopsTo(to: String?): Int? {
+            if (p !is RidePhase.Riding || state == null || to == null) return null
+            val map = stationMaps[p.train.line]
+            val heading = map.heading(state.direction) ?: return null
+            val here = ridingView(p, tracker, now).thisStation?.let { map.stationId(it) } ?: state.stationId
+            return map.stopsTo(here, heading, to, state.terminalStationId)
+        }
+        val remaining = stopsTo(target)
         val shown = notice?.takeIf { Duration.between(it.second, now) < NOTICE_FOR }?.first
         val total = remaining?.let { r ->
             val legs = route?.legs.orEmpty()
-            val at = legs.indexOfFirst { it.to == target }
-            r + if (at >= 0) legs.drop(at + 1).sumOf { it.stops } else 0
+            val at = legs.indexOfFirst { it.to == legEnd }
+            (if (target == legEnd) r else stopsTo(legEnd) ?: r) + if (at >= 0) legs.drop(at + 1).sumOf { it.stops } else 0
         }
         return RideDetail(route, train, target, remaining, shown, total)
     }
@@ -224,7 +249,8 @@ class RideSession(
             departed || state.status == TrainStatus.ENTERING -> RideStatus.MOVING
             else -> RideStatus.AT_STATION
         }
-        val target = route?.legOn(line)?.to ?: route?.legs?.lastOrNull()?.to ?: destinationStationName
+        val target = alightFor(riding, state.stationId, state.terminalStationId)
+            ?: route?.legOn(line)?.to ?: route?.legs?.lastOrNull()?.to ?: destinationStationName
         return RideView(
             status = status,
             line = line,

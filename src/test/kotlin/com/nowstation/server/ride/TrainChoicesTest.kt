@@ -89,4 +89,16 @@ class TrainChoicesTest {
         ).parse(body)
         assertEquals(mapOf("1075" to setOf("6308")), parsed)
     }
+
+    @Test
+    fun `신도림행은 합정까지 못 가도 노선도에 올린다(대림에서 갈아탐), 다른 데서 끝나는 열차는 뺀다`() {
+        val line2 = maps[com.nowstation.server.subway.SubwayLine.LINE_2]
+        val leg2 = RoutePlanner.plan(maps, "선릉", "합정")!!.legs.single()
+        fun t(no: String, station: String, terminal: String) = TrainState(
+            TrainKey(com.nowstation.server.subway.SubwayLine.LINE_2, no), line2.stationId(station)!!, ARRIVED, "0", line2.stationId(terminal)!!, now, now.minusSeconds(10),
+        )
+        val s = TrainChoices.strip(maps, listOf(t("SDR", "삼성", "신도림"), t("SADANG", "종합운동장", "사당"), t("EUL", "잠실", "을지로입구")), leg2, now, Duration.ofMinutes(2))
+        assertEquals(listOf("EUL", "SDR"), s.trains.map { it.key.trainNo })
+        assertEquals("SDR", TrainChoices.suggest(s)?.key?.trainNo, "먼저 오는 열차를 골라 둔다")
+    }
 }
