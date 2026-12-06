@@ -425,4 +425,18 @@ class RideSessionTest {
         assertEquals("EUL", h.riding().trainNo)
         assertEquals("합정", h.session.detail(h.tracker, at(1600)).target)
     }
+
+    @Test
+    fun `신도림이나 대림이 내릴 역이면 신도림행을 그대로 타고 간다`() {
+        for (dest in listOf("신도림", "대림")) {
+            val h = Harness("선릉", dest)
+            h.trains(0, LINE_2, Triple("SDR", "선릉", ARRIVED), terminal = "신도림")
+            h.session.choose(TrainKey(LINE_2, "SDR"), maps[LINE_2].stationId("선릉")!!, at(0))
+            h.trains(1600, LINE_2, Triple("SDR", "대림", ARRIVED), terminal = "신도림")
+            assertEquals(dest, h.session.detail(h.tracker, at(1600)).target, "$dest: 갈아탈 역 없이 내릴 역까지")
+            if (dest == "신도림") assertEquals("SDR", h.riding().trainNo, "대림에서 내리게 하지 않는다")
+            h.trains(1700, LINE_2, Triple("SDR", "신도림", ARRIVED), terminal = "신도림")
+            if (dest == "신도림") assertIs<RidePhase.Arrived>(h.session.phase)
+        }
+    }
 }
